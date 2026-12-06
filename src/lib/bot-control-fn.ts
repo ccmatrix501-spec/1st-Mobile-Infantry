@@ -144,12 +144,30 @@ async function requestBot<T>(
     );
   }
 
+  const baseUrl = botUrl();
+  const endpoint = new URL(baseUrl);
+  const accessHeaders: Record<string, string> = {};
+  // Only send Cloudflare service credentials to the dedicated local-host tunnel.
+  if (endpoint.hostname === "bot.1stmid.com") {
+    if (endpoint.origin !== "https://bot.1stmid.com" || endpoint.username || endpoint.password) {
+      throw new Error("The local bot tunnel must use HTTPS on bot.1stmid.com.");
+    }
+    const clientId = process.env.CF_ACCESS_CLIENT_ID?.trim();
+    const clientSecret = process.env.CF_ACCESS_CLIENT_SECRET?.trim();
+    if (!clientId || !clientSecret) {
+      throw new Error("Configure CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET on the website server to use the local bot tunnel.");
+    }
+    accessHeaders["CF-Access-Client-Id"] = clientId;
+    accessHeaders["CF-Access-Client-Secret"] = clientSecret;
+  }
+
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 12_000);
   try {
-    const response = await fetch(`${botUrl()}${path}`, {
+    const response = await fetch(`${baseUrl}${path}`, {
       ...options,
       cache: "no-store",
+      redirect: "error",
       headers: {
         Accept: "application/json",
         "Content-Type": "application/json",
@@ -157,6 +175,7 @@ async function requestBot<T>(
         "X-Store-Order-Secret": secret,
         ...(leadershipId ? { "X-1stMI-Leadership-Id": leadershipId } : {}),
         ...(options.headers || {}),
+        ...accessHeaders,
       },
       signal: controller.signal,
     });
